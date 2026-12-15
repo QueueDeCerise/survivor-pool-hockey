@@ -26,8 +26,6 @@ function puckOf(r) {
   }
   return [s.puckRed, 'Prédiction en attente'];
 }
-}
-
 function fmtLong(d) {
   if (!d) return '';
   const dt = new Date(String(d).slice(0, 10) + 'T12:00:00');
