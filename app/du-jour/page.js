@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import AppShell from '@/components/AppShell';
 import Lives from '@/components/Lives';
 import { supabase } from '@/lib/supabase';
-import { todayLocal, fmtShort } from '@/lib/time';
+import { todayLocal, fmtShort, fmtTime } from '@/lib/time';
 import { TIMEZONE } from '@/lib/config';
 
 const localDay = (ts) => new Intl.DateTimeFormat('en-CA', { timeZone: TIMEZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ts));
@@ -11,6 +11,13 @@ import s from './du-jour.module.css';
 
 const OUTCOME = { survie: ['Survit', 'ok'], sans_point: ['Sans point', 'bad'], doublon: ['Perdu', 'bad'], aucun_choix: ['TARO', 'bad'] };
 const TARO = 'TARO TSUJIMOTO';
+
+// Rondelle: rouge tant que le résultat n'est pas officiel, noire si gagnante, blanche si perdante
+function puckOf(r) {
+  if (!r.outcome) return [s.puckRed, 'Résultat en attente'];
+  if (r.outcome === 'survie') return [s.puckBlack, 'Prédiction gagnante'];
+  return [s.puckWhite, 'Prédiction perdante'];
+}
 
 function fmtLong(d) {
   if (!d) return '';
@@ -66,17 +73,22 @@ function RoundSummary({ round, champ, rows, nbDays }) {
 function PickList({ list }) {
   return (
     <div className={s.picks}>
-      {list.map((r, i) => (
-        <div className={s.pick + (r.taro ? ' ' + s.taro : '')} key={i}>
-          <span className={s.line} title={`${r.display_name} — ${r.player_name}`}>
-            <span className={s.who}>{r.display_name}</span><span className={s.sep}>—</span>{r.player_name}
-          </span>
-          <span className={s.tags}>
-            {r.doublon && <span className={s.tag + ' ' + s.dup}>Doublon</span>}
-            {r.outcome && OUTCOME[r.outcome] && !(r.doublon && r.outcome === 'doublon') && <span className={s.tag + ' ' + s[OUTCOME[r.outcome][1]]}>{OUTCOME[r.outcome][0]}</span>}
-          </span>
-        </div>
-      ))}
+      {list.map((r, i) => {
+        const [puckCls, puckLabel] = puckOf(r);
+        return (
+          <div className={s.pick + (r.taro ? ' ' + s.taro : '')} key={i}>
+            <span className={s.line} title={`${r.display_name} — ${r.player_name}`}>
+              <span className={s.who}>{r.display_name}</span><span className={s.sep}>—</span>{r.player_name}
+            </span>
+            <span className={s.tags}>
+              {r.doublon && <span className={s.tag + ' ' + s.dup}>Doublon</span>}
+              {r.outcome && OUTCOME[r.outcome] && !(r.doublon && r.outcome === 'doublon') && <span className={s.tag + ' ' + s[OUTCOME[r.outcome][1]]}>{OUTCOME[r.outcome][0]}</span>}
+              {r.when && <span className={s.when}>{r.when}</span>}
+              <span className={s.puck + ' ' + puckCls} role="img" aria-label={puckLabel} title={puckLabel} />
+            </span>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -92,6 +104,7 @@ function DailyPicks() {
   const [champsLoaded, setChampsLoaded] = useState(false);
   const [cache, setCache] = useState({});
   const [mine, setMine] = useState({}); // mes résultats par date (sans le nom du joueur) // prédictions déjà chargées d'une ronde terminée, par date
+  const [nhl, setNhl] = useState(null); // état des matchs (LNH) pour la journée affichée
 
   useEffect(() => {
     supabase.from('rounds').select('*').order('number', { ascending: false }).then(({ data }) => {
@@ -148,6 +161,34 @@ function DailyPicks() {
   }, [date, roundId]); // eslint-disable-line
 
   const day = days.find((d) => d.game_date === date);
+
+  // État des matchs: demandé à la LNH au chargement (rafraîchir la page pour mettre à jour)
+  useEffect(() => {
+    setNhl(null);
+    if (!round || finished || !date || !day || day.closed_at || !reveal || reveal.length === 0) return;
+    const ids = [...new Set(reveal.map((r) => r.nhl_id).filter(Boolean))];
+    if (ids.length === 0) return;
+    const d = date;
+    fetch(`/api/etat-matchs?date=${d}&ids=${ids.join(',')}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((j) => { if (j) setNhl({ date: d, games: j.games || [], teams: j.teams || {} }); })
+      .catch(() => {});
+  }, [reveal]); // eslint-disable-line
+
+  // Mention à droite de la prédiction: heure du match, Match en cours ou Match terminé
+  const matchWhen = (r) => {
+    if (finished || !r.nhl_id || !day) return null;
+    if (day.closed_at) return 'Match terminé';
+    if (!nhl || nhl.date !== date) return null;
+    const team = nhl.teams[r.nhl_id];
+    const g = team && nhl.games.find((x) => x.away === team || x.home === team);
+    if (!g) return null;
+    if (g.ppd) return 'Match reporté';
+    if (g.state === 'FINAL' || g.state === 'OFF') return 'Match terminé';
+    if (g.state === 'LIVE' || g.state === 'CRIT' || (g.start && Date.now() >= new Date(g.start).getTime())) return 'Match en cours';
+    return g.start ? fmtTime(g.start) : null;
+  };
+
   let list = (reveal || []).map((r) => (/^taro tsujimoto$/i.test((r.player_name || '').trim()) ? { ...r, player_name: TARO, taro: true } : r));
 
   // Ronde en cours: survivants sans prédiction = TARO TSUJIMOTO (avant la fermeture de la journée)
@@ -162,6 +203,8 @@ function DailyPicks() {
       list = [...list, ...missing];
     }
   }
+
+  list = list.map((r) => ({ ...r, when: matchWhen(r) }));
 
   // Couleur et petit mot sous la date selon MON résultat de la journée
   // Suis-je éliminé de cette ronde? Les journées après ma dernière vie = PATINAPU
