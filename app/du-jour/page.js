@@ -83,7 +83,14 @@ function PickList({ list }) {
             <span className={s.tags}>
               {r.doublon && <span className={s.tag + ' ' + s.dup}>Doublon</span>}
               {r.outcome && OUTCOME[r.outcome] && !(r.doublon && r.outcome === 'doublon') && <span className={s.tag + ' ' + s[OUTCOME[r.outcome][1]]}>{OUTCOME[r.outcome][0]}</span>}
-              {r.when && <span className={s.when}>{r.when}</span>}
+              {r.when && (
+  <span className={s.when}>
+    {r.when}
+    {r.when === 'Match terminé' && !r.outcome && (
+      <small className={s.pendingResult}>Résultat du pool en attente</small>
+    )}
+  </span>
+)}
               <span className={s.puck + ' ' + puckCls} role="img" aria-label={puckLabel} title={puckLabel} />
             </span>
           </div>
