@@ -14,9 +14,18 @@ const TARO = 'TARO TSUJIMOTO';
 
 // Rondelle: rouge tant que le résultat n'est pas officiel, noire si gagnante, blanche si perdante
 function puckOf(r) {
-  if (!r.outcome) return [s.puckRed, 'Résultat en attente'];
   if (r.outcome === 'survie') return [s.puckBlack, 'Prédiction gagnante'];
-  return [s.puckWhite, 'Prédiction perdante'];
+  if (r.outcome === 'doublon' || r.doublon) return [s.puckWhite, 'Doublon'];
+  if (r.outcome === 'aucun_choix' || r.taro) return [s.puckWhite, 'Aucun choix'];
+  if (r.outcome === 'sans_point') return [s.puckWhite, 'Prédiction perdante'];
+  if (r.livePoints > 0) {
+    return [s.puckBlack, 'Point au tableau, résultat provisoire'];
+  }
+  if (r.livePoints === 0 && r.when === 'Match terminé') {
+    return [s.puckWhite, 'Match terminé sans point, résultat provisoire'];
+  }
+  return [s.puckRed, 'Prédiction en attente'];
+}
 }
 
 function fmtLong(d) {
@@ -86,10 +95,7 @@ function PickList({ list }) {
               {r.when && (
   <span className={s.when}>
     {r.when}
-    {r.when === 'Match terminé' && !r.outcome && (
-      <small className={s.pendingResult}>Résultat du pool en attente</small>
-    )}
-  </span>
+    {r.when && <span className={s.when}>{r.when}</span>}
 )}
               <span className={s.puck + ' ' + puckCls} role="img" aria-label={puckLabel} title={puckLabel} />
             </span>
@@ -178,7 +184,14 @@ function DailyPicks() {
     const d = date;
     fetch(`/api/etat-matchs?date=${d}&ids=${ids.join(',')}`)
       .then((res) => (res.ok ? res.json() : null))
-      .then((j) => { if (j) setNhl({ date: d, games: j.games || [], teams: j.teams || {} }); })
+      .then((j) => {
+  if (j) setNhl({
+    date: d,
+    games: j.games || [],
+    teams: j.teams || {},
+    pointsByPlayer: j.pointsByPlayer || {},
+  });
+})
       .catch(() => {});
   }, [reveal]); // eslint-disable-line
 
@@ -211,7 +224,18 @@ function DailyPicks() {
     }
   }
 
-  list = list.map((r) => ({ ...r, when: matchWhen(r) }));
+  list = list.map((r) => {
+  const when = matchWhen(r);
+  let livePoints = null;
+
+  if (!finished && !day?.closed_at && r.nhl_id && nhl?.date === date) {
+    const team = nhl.teams[r.nhl_id];
+    const game = team && nhl.games.find((g) => g.away === team || g.home === team);
+    const points = nhl.pointsByPlayer[r.nhl_id];
+
+    if (points > 0) livePoints = points;
+    else if (game?.statsAvailable && !game.ppd) livePoints = 0;
+  }
 
   // Couleur et petit mot sous la date selon MON résultat de la journée
   // Suis-je éliminé de cette ronde? Les journées après ma dernière vie = PATINAPU
@@ -285,7 +309,12 @@ function DailyPicks() {
           {list.length === 0 ? (
             <div className="msg info">Les choix sont privés en ce moment. Ils apparaissent 30 minutes après le début du premier match, jusqu’à 60 minutes après la fermeture de la journée.</div>
           ) : (
-            <PickList list={list} />
+            <>
+  <p className="fine">
+    Suivi provisoire de la LNH. Le résultat officiel du pool est confirmé à la fermeture de la journée.
+  </p>
+  <PickList list={list} />
+</>
           )}
         </section>
       )}

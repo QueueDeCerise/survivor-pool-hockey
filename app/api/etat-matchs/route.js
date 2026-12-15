@@ -1,3 +1,4 @@
+import { getDayPoints } from '@/lib/nhl';
 import { NextResponse } from 'next/server';
 
 const NHL = 'https://api-web.nhle.com/v1';
@@ -17,17 +18,24 @@ export async function GET(request) {
 
   // Matchs de la journée (toujours frais)
   let games = [];
+  let pointsByPlayer = {};
   try {
     const res = await fetch(`${NHL}/score/${date}`, { cache: 'no-store' });
     if (res.ok) {
       const data = await res.json();
-      games = (data.games || []).map((g) => ({
-        away: g.awayTeam && g.awayTeam.abbrev,
-        home: g.homeTeam && g.homeTeam.abbrev,
-        start: g.startTimeUTC,
-        state: g.gameState,
-        ppd: g.gameScheduleState === 'PPD',
-      }));
+      const { points } = await getDayPoints(date, data);
+pointsByPlayer = Object.fromEntries(
+  points.map((p) => [p.nhl_id, p.goals + p.assists])
+);
+     games = (data.games || []).map((g) => ({
+  away: g.awayTeam && g.awayTeam.abbrev,
+  home: g.homeTeam && g.homeTeam.abbrev,
+  start: g.startTimeUTC,
+  state: g.gameState,
+  ppd: g.gameScheduleState === 'PPD',
+  statsAvailable: Array.isArray(g.goals) ||
+    (g.awayTeam?.score === 0 && g.homeTeam?.score === 0),
+}));
     }
   } catch (e) {}
 
@@ -42,5 +50,8 @@ export async function GET(request) {
     } catch (e) {}
   }));
 
-  return NextResponse.json({ games, teams });
+  return NextResponse.json(
+  { games, teams, pointsByPlayer },
+  { headers: { 'Cache-Control': 'no-store' } }
+);
 }
