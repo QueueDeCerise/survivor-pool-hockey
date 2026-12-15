@@ -234,7 +234,8 @@ function DailyPicks() {
     if (points > 0) livePoints = points;
     else if (game?.statsAvailable && !game.ppd) livePoints = 0;
   }
-
+return { ...r, when, livePoints };
+  });
   // Couleur et petit mot sous la date selon MON résultat de la journée
   // Suis-je éliminé de cette ronde? Les journées après ma dernière vie = PATINAPU
   const meRow = rows.find((r) => r.is_me);
