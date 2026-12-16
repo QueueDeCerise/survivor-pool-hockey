@@ -76,3 +76,11 @@
     margin-left: auto;
   }
 }
+/* Bouton de mise à jour */
+.headRight { display: flex; align-items: center; gap: 10px; flex: none; }
+.refresh { width: 32px; height: 32px; padding: 0; border-radius: 50%; border: 1px solid rgba(0, 0, 0, 0.15); background: #fff; color: inherit; font-size: 18px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.refresh:hover { background: #f3eeeb; }
+.refresh:active { transform: scale(0.92); }
+.refresh:disabled { cursor: default; }
+.spinning { animation: sphSpin 0.8s linear infinite; }
+@keyframes sphSpin { to { transform: rotate(360deg); } }
