@@ -112,6 +112,8 @@ function DailyPicks() {
   const [cache, setCache] = useState({});
   const [mine, setMine] = useState({}); // mes résultats par date (sans le nom du joueur) // prédictions déjà chargées d'une ronde terminée, par date
   const [nhl, setNhl] = useState(null); // état des matchs (LNH) pour la journée affichée
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
     supabase.from('rounds').select('*').order('number', { ascending: false }).then(({ data }) => {
@@ -164,14 +166,17 @@ function DailyPicks() {
   useEffect(() => {
     if (!round || !date) { setReveal(null); return; }
     if (finished && cache[date]) { setReveal(cache[date]); return; }
-    supabase.rpc('revealed_picks', { p_round: round.id, p_date: date }).then(({ data }) => setReveal(data || []));
-  }, [date, roundId]); // eslint-disable-line
+    supabase.rpc('revealed_picks', { p_round: round.id, p_date: date }).then(({ data }) => {
+      setReveal(data || []);
+      setRefreshing(false);
+    });
+  }, [date, roundId, refreshKey]); // eslint-disable-line
 
   const day = days.find((d) => d.game_date === date);
 
   // État des matchs: demandé à la LNH au chargement (rafraîchir la page pour mettre à jour)
   useEffect(() => {
-    setNhl(null);
+    setNhl((prev) => (prev && prev.date === date ? prev : null));
     if (!round || finished || !date || !day || day.closed_at || !reveal || reveal.length === 0) return;
     const ids = [...new Set(reveal.map((r) => r.nhl_id).filter(Boolean))];
     if (ids.length === 0) return;
@@ -287,7 +292,17 @@ return { ...r, when, livePoints };
         <section className="panel stack">
           <div className="row" style={{ justifyContent: 'space-between' }}>
             <h2 style={{ margin: 0 }}>Prédictions du jour</h2>
-            {list.length > 0 && <span className={s.count} style={{ flex: 'none' }}>{list.length} participant{list.length > 1 ? 's' : ''}</span>}
+            <span className={s.headRight}>
+              {list.length > 0 && <span className={s.count} style={{ flex: 'none' }}>{list.length} participant{list.length > 1 ? 's' : ''}</span>}
+              <button
+                type="button"
+                className={s.refresh + (refreshing ? ' ' + s.spinning : '')}
+                onClick={() => { setRefreshing(true); setRefreshKey((k) => k + 1); }}
+                disabled={refreshing}
+                aria-label="Mettre à jour les prédictions"
+                title="Mettre à jour"
+              >↻</button>
+            </span>
           </div>
           {days.length > 0 && (
             <div className="chips">
